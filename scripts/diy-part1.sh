@@ -5,6 +5,7 @@
 #
 # 本仓库固定拉取：
 #   lucky           —— 动态域名/端口转发/WOL，来自 gdy666/luci-app-lucky
+#   luci-theme-vantage / luci-app-vantage —— Vantage 主题与实时看板
 #   qmodem-feed     —— 蜂窝模组管理
 #
 # 说明（本次改动）：
@@ -33,6 +34,33 @@ if [ ! -d "$LUCKY_DIR/luci-app-lucky" ]; then
   fi
 else
   echo "跳过 lucky：已存在"
+fi
+
+# ---- Vantage 主题：只拷两个包子目录 ----
+# 仓库 anothaDev/luci-theme-vantage 是全仓多包结构：
+#   luci-theme-vantage / luci-app-vantage / -traffic / -aps / -tailscale / -updater
+# 另外还有 dev、tests、prototypes、keys 等目录，整仓塞进 package/ 会被
+# OpenWrt 递归扫到乱七八糟的 Makefile，所以只挑需要的两个子目录。
+VANTAGE_REPO="https://github.com/anothaDev/luci-theme-vantage.git"
+VANTAGE_PKGS="luci-theme-vantage luci-app-vantage"
+if [ ! -d "$PKG_DIR/luci-theme-vantage" ]; then
+  VTMP="$(mktemp -d)/vantage"
+  if git clone --depth 1 -b main "$VANTAGE_REPO" "$VTMP" >/dev/null 2>&1; then
+    for p in $VANTAGE_PKGS; do
+      if [ -f "$VTMP/$p/Makefile" ]; then
+        rm -rf "$PKG_DIR/$p"
+        cp -r "$VTMP/$p" "$PKG_DIR/$p"
+        echo "✅ $p -> $PKG_DIR/$p"
+      else
+        echo "::warning::$p 在 vantage 仓库里没有 Makefile，跳过"
+      fi
+    done
+    rm -rf "$VTMP"
+  else
+    echo "::warning::vantage 拉取失败，跳过（common.config 里的主题会被 defconfig 丢弃）"
+  fi
+else
+  echo "跳过 vantage：已存在"
 fi
 
 # ---- ddnsto：已改用官方 feeds（linkease/nas-packages + nas-packages-luci）----
@@ -70,4 +98,4 @@ else
   echo "::warning::未找到 $RUST_MK，跳过 rust 修复"
 fi
 
-echo "diy-part1.sh 完成（lucky + QModem + rust 修复；passwall/openclash 已移除）"
+echo "diy-part1.sh 完成（lucky + vantage + QModem + rust 修复；passwall/openclash 已移除）"
