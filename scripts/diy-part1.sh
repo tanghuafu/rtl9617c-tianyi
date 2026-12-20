@@ -4,12 +4,15 @@
 # 运行目录：上游源码根目录；时机：feeds install 之后、加载 .config 之前
 #
 # 本仓库固定拉取：
-#   luci-app-passwall  —— 只装 LuCI 界面，代理核心由用户自行下载
-#   luci-app-openclash —— 只装 LuCI 界面，clash 核心由用户自行下载
+#   lucky           —— 动态域名/端口转发/WOL，来自 gdy666/luci-app-lucky
+#   qmodem-feed     —— 蜂窝模组管理
+#
+# 说明（本次改动）：
+#   原有的 luci-app-passwall / luci-app-openclash 两条 clone 已删除，
+#   configs/common.config 里对应包名和 INCLUDE_* 开关也一并移除。
 #
 # ⚠ 拉进 package/custom 只是让包可被索引；还需要
 #   CONFIG_PACKAGE_<包名>=y 写进 configs/common.config 才会真正编译。
-#   PassWall 的核心开关在 common.config 里显式设为 n（见该文件说明）。
 # ================================================
 
 set -u
@@ -17,60 +20,20 @@ set -u
 PKG_DIR="package/custom"
 mkdir -p "$PKG_DIR"
 
-# name|repo|branch|subdir(可空)
-PLUGINS="
-luci-app-passwall|https://github.com/Openwrt-Passwall/openwrt-passwall|main|luci-app-passwall
-luci-app-openclash|https://github.com/vernesong/OpenClash|master|luci-app-openclash
-"
-
-clone() {
-  local url="$1" dir="$2" br="$3"
-  if [ -n "$br" ]; then
-    git clone --depth 1 -b "$br" "$url" "$dir" >/dev/null 2>&1
+# ---- Lucky：整仓拉取（内含 luci-app-lucky 与 lucky 两个子包）----
+# 不在 ImmortalWrt 官方 feeds 内，必须单独拉。
+# 目录结构：lucky-feed/luci-app-lucky/Makefile、lucky-feed/lucky/Makefile
+LUCKY_DIR="$PKG_DIR/lucky-feed"
+if [ ! -d "$LUCKY_DIR/luci-app-lucky" ]; then
+  rm -rf "$LUCKY_DIR"
+  if git clone --depth 1 -b main https://github.com/gdy666/luci-app-lucky.git "$LUCKY_DIR" >/dev/null 2>&1; then
+    echo "✅ lucky feed -> $LUCKY_DIR"
   else
-    git clone --depth 1 "$url" "$dir" >/dev/null 2>&1
+    echo "::warning::lucky 拉取失败，跳过（common.config 里的 lucky 会被 defconfig 静默丢弃）"
   fi
-}
-
-add_plugin() {
-  local name="$1" url="$2" br="$3" sub="$4"
-
-  if find package -maxdepth 5 -type d -name "$name" 2>/dev/null | grep -q .; then
-    echo "跳过 $name：源码树已存在同名包"
-    return 0
-  fi
-
-  local tmp src=""
-  tmp="$(mktemp -d)/src"
-  if ! clone "$url" "$tmp" "$br"; then
-    echo "::warning::$name 拉取失败，跳过"
-    return 0
-  fi
-
-  if [ -n "$sub" ] && [ -f "$tmp/$sub/Makefile" ]; then
-    src="$tmp/$sub"
-  elif [ -f "$tmp/$name/Makefile" ]; then
-    src="$tmp/$name"
-  elif [ -f "$tmp/Makefile" ]; then
-    src="$tmp"
-  fi
-
-  if [ -z "$src" ]; then
-    echo "::warning::$name 未找到 Makefile，跳过"
-    return 0
-  fi
-
-  rm -rf "$PKG_DIR/$name"
-  cp -r "$src" "$PKG_DIR/$name"
-  echo "✅ $name -> $PKG_DIR/$name"
-}
-
-while IFS='|' read -r name url br sub; do
-  [ -z "$name" ] && continue
-  add_plugin "$name" "$url" "$br" "$sub"
-done <<EOF
-$PLUGINS
-EOF
+else
+  echo "跳过 lucky：已存在"
+fi
 
 # ---- ddnsto：已改用官方 feeds（linkease/nas-packages + nas-packages-luci）----
 # 见 .github/workflows/build.yml 的 Update & install feeds 步骤。
@@ -107,4 +70,4 @@ else
   echo "::warning::未找到 $RUST_MK，跳过 rust 修复"
 fi
 
-echo "diy-part1.sh 完成（passwall / openclash 界面 + QModem + rust 修复）"
+echo "diy-part1.sh 完成（lucky + QModem + rust 修复；passwall/openclash 已移除）"
