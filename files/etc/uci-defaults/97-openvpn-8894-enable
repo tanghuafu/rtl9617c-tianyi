@@ -1,0 +1,9 @@
+#!/bin/sh
+# 首次开机：给 openvpn-8894 建 rc.d 软链并拉起服务
+# 说明：files/ 覆盖层里的文件不会经过 opkg postinst，
+#       所以不会自动生成 /etc/rc.d/S90openvpn-8894，必须在这里显式 enable。
+#       uci-defaults 是被 /etc/init.d/boot source 执行的，不依赖可执行位。
+[ -x /etc/init.d/openvpn-8894 ] || exit 0
+
+/etc/init.d/openvpn-8894 enable
+/etc/init.d/openvpn-8894 restart
