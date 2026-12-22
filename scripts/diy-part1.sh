@@ -27,6 +27,15 @@ add_local_feed() {
   feed="$1"; repo="$2"; srcdir="$PKG_DIR/$3"; shift 3
   pkgs="$*"
 
+  # feeds 脚本（scripts/feeds 第 58 行）用 ^src-([\w\-]+)\s+(\w+)\s+... 解析，
+  # feed 名部分只认 \w（字母数字下划线），带连字符会被判成
+  # "Syntax error in feeds.conf.default, line N" 并直接退出。
+  case "$feed" in
+    *[!A-Za-z0-9_]*)
+      echo "::error::feed 名 '$feed' 含非法字符（不能有 - . 等），feeds 会报 syntax error"
+      exit 1 ;;
+  esac
+
   if [ ! -d "$srcdir" ]; then
     rm -rf "$srcdir"
     if ! git clone --depth 1 -b main "$repo" "$srcdir" >/dev/null 2>&1; then
@@ -61,7 +70,7 @@ add_local_feed() {
 
 # ---- Lucky（动态域名 / 反向代理 / 端口转发 / 内网穿透）----
 rm -rf "$PKG_DIR/lucky-feed"   # 旧的裸目录方式残留，删掉避免重复定义
-add_local_feed lucky-local https://github.com/gdy666/luci-app-lucky.git lucky-src \
+add_local_feed luckysrc https://github.com/gdy666/luci-app-lucky.git lucky-src \
   lucky luci-app-lucky
 
 # ---- Lucky：只装脚本，不装核心二进制 ----
@@ -86,7 +95,7 @@ fi
 
 # ---- Vantage 主题 + 实时看板 ----
 rm -rf "$PKG_DIR/luci-theme-vantage" "$PKG_DIR/luci-app-vantage"  # 旧方式残留
-add_local_feed vantage-local https://github.com/anothaDev/luci-theme-vantage.git vantage-src \
+add_local_feed vantagesrc https://github.com/anothaDev/luci-theme-vantage.git vantage-src \
   luci-theme-vantage luci-app-vantage
 
 # ---- ddnsto：已改用官方 feeds（linkease/nas-packages + nas-packages-luci）----
@@ -94,7 +103,7 @@ add_local_feed vantage-local https://github.com/anothaDev/luci-theme-vantage.git
 # 注意：ddnsto / ddns-go 已从 configs/common.config 移除，功能交给 Lucky，
 #      这里不再做任何 ddnsto 相关处理。
 
-# ---- QModem：由 build.yml 的 src-link qmodem-local 注册，这里不动 ----
+# ---- QModem：由 build.yml 的 src-link qmodemlocal 注册，这里不动 ----
 
 # ---- rust host 构建修复 ----
 # ImmortalWrt packages feed (7a34fbb) 的 rust 1.96.1 Makefile 使用
@@ -112,7 +121,7 @@ else
   echo "::warning::未找到 $RUST_MK，跳过 rust 修复"
 fi
 
-echo "diy-part1.sh 完成（lucky + vantage 均已注册为 src-link feed）"
+echo "diy-part1.sh 完成（lucky + vantage 均已注册为 src-link feed（feed 名不能带连字符））"
 
 # ---- 修正 files/ 覆盖层里脚本的可执行位 ----
 # GitHub 网页上传的文件一律 0644，git 里没有 exec 位，
