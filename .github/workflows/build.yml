@@ -383,9 +383,27 @@ jobs:
             echo "::endgroup::"
             return "$rc"
           }
+          dump_key_lines() {
+            local n="$1"
+            echo "---- build.log 末尾 ${n} 行 ----"
+            tail -n "$n" "$LOGDIR/build.log" 2>/dev/null || true
+            echo "---- .config 实际目标平台 ----"
+            grep -E '^CONFIG_TARGET_BOARD=|^CONFIG_TARGET_SUBTARGET=|^CONFIG_TARGET_taurus' .config 2>/dev/null | head -5 || true
+            BOARD_LINE=$(grep -E '^CONFIG_TARGET_BOARD=' .config 2>/dev/null | head -1 || true)
+            echo "::warning::LOG| ${BOARD_LINE:-CONFIG_TARGET_BOARD 缺失}"
+            echo "---- 关键错误行 ----"
+            grep -nE '(ERROR:|error:|\*\*\* .*Error [0-9]+|unable to select|no such package|Image too big|No space left)' \
+              "$LOGDIR/build.log" 2>/dev/null | tail -4 | sed 's/%/%25/g' | while IFS= read -r line; do
+                echo "$line"; echo "::warning::LOG| ${line}"
+              done || true
+            tail -n 5 "$LOGDIR/build.log" 2>/dev/null | sed 's/%/%25/g' | while IFS= read -r line; do
+              echo "$line"; echo "::warning::LOG| ${line}"
+            done || true
+          }
           if try_build "j${JOBS}" -j"${JOBS}"; then
             echo "多线程编译成功"
           else
+            echo "::error::make 返回非 0，多线程编译失败"
             FAILED_SUB=$(grep -oE 'ERROR: [^ ]+ failed to build' "$LOGDIR/build.log" \
               | tail -1 | sed 's/^ERROR: //; s/ failed to build$//' || true)
             case "$FAILED_SUB" in
@@ -395,24 +413,30 @@ jobs:
             esac
             if [ -n "$VERBOSE_TARGET" ]; then
               make -j1 V=s "$VERBOSE_TARGET" >> "$LOGDIR/build.log" 2>&1 || true
-              tail -60 "$LOGDIR/build.log"
-            elif ! try_build "j1" -j1; then
-              try_build "verbose" -j1 V=s
             fi
           fi
-          FIRMWARE_DIR=bin/targets/rtl9617c/generic
-          ITB_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -name '*.itb' -type f 2>/dev/null | wc -l)
+          echo "==== bin 目录实际结构 ===="
+          ls -la bin 2>/dev/null || true
+          ls -la bin/targets 2>/dev/null || true
+          find bin/targets -maxdepth 3 \( -type d -o -name '*.itb' \) 2>/dev/null | head -40 || true
+          ITB_LIST=$(find bin/targets -type f -name '*.itb' 2>/dev/null || true)
+          ITB_COUNT=$(printf '%s\n' "$ITB_LIST" | grep -c '\.itb$' || true)
+          ITB_COUNT=${ITB_COUNT:-0}
           if [ "$ITB_COUNT" -lt 1 ]; then
             echo "::group::失败定位"
-            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
-              "$LOGDIR/build.log" | tail -40 || true
-            echo "---- 末尾 40 行 ----"
-            tail -40 "$LOGDIR/build.log" || true
+            dump_key_lines 30
             echo "::endgroup::"
             echo "::error::编译失败：未找到 *.itb 固件产物，详见 build-logs artifact"
             exit 1
           fi
-          echo "固件产物: ${ITB_COUNT} 个 .itb"
+          ITB_FIRST=$(printf '%s\n' "$ITB_LIST" | grep '\.itb$' | head -1 || true)
+          FW_REAL_DIR=$(dirname "$ITB_FIRST")
+          echo "固件产物: ${ITB_COUNT} 个 .itb，实际目录: ${FW_REAL_DIR}"
+          if [ "$FW_REAL_DIR" != "bin/targets/taurus/generic" ]; then
+            echo "::warning::固件实际产出目录是 ${FW_REAL_DIR}（不是 bin/targets/taurus/generic），已自动搬移"
+            mkdir -p bin/targets/taurus/generic
+            cp -f "${FW_REAL_DIR}"/*.itb bin/targets/taurus/generic/ 2>/dev/null || true
+          fi
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Upload build logs on failure
@@ -449,7 +473,7 @@ jobs:
         id: organize
         if: ${{ steps.compile.outputs.status == 'success' }}
         run: |
-          cd "$CACHE_ROOT/bin/targets/rtl9617c/generic"
+          cd "$CACHE_ROOT/bin/targets/taurus/generic"
           rm -rf packages
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
